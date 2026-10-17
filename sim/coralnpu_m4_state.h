@@ -19,6 +19,7 @@
 #include <string>
 
 #include "sim/coralnpu_v2_state.h"  // IWYU pragma: export
+#include "sim/coralnpu_xstatus.h"
 #include "riscv/riscv_state.h"
 #include "mpact/sim/util/memory/memory_interface.h"
 
@@ -31,6 +32,10 @@ class CoralNPUM4State : public CoralNPUV2State {
       ::mpact::sim::util::MemoryInterface* memory,
       ::mpact::sim::util::AtomicMemoryOpInterface* atomic_memory = nullptr);
   ~CoralNPUM4State() override;
+
+  CoralNPUMStatus* mstatus() const {
+    return static_cast<CoralNPUMStatus*>(mstatus_);
+  }
 };
 
 std::unique_ptr<CoralNPUM4State> CreateCoralNPUM4State(

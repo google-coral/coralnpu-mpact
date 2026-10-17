@@ -19,11 +19,28 @@
 #include <utility>
 #include <vector>
 
+#include "googlemock/include/gmock/gmock.h"
 #include "googletest/include/gtest/gtest.h"
-#include "absl/log/check.h"
+#include "absl/status/status_matchers.h"  // NOLINT(misc-include-cleaner)
 #include "riscv/riscv_state.h"
 #include "riscv/riscv_zvt_state.h"
 #include "mpact/sim/util/memory/flat_demand_memory.h"
+
+/* start - new test macros */
+#define ABSL_EXPECT_OK(expression) \
+  EXPECT_THAT(expression, ::absl_testing::IsOk())
+#define ABSL_ASSERT_OK(expression) \
+  ASSERT_THAT(expression, ::absl_testing::IsOk())
+/* end - new test macros */
+
+/* start - helper test macro */
+#define CONCAT_INNER(a, b) a##b
+#define CONCAT(a, b) CONCAT_INNER(a, b)
+#define ASSERT_OK_AND_ASSIGN(lhs, rexpr)                      \
+  auto CONCAT(status_or_line_, __LINE__) = (rexpr);           \
+  ABSL_ASSERT_OK(CONCAT(status_or_line_, __LINE__));               \
+  lhs = std::move(CONCAT(status_or_line_, __LINE__)).value();
+/* end - helper test macro */
 
 namespace {
 
@@ -55,11 +72,12 @@ class PunningTest : public ::testing::TestWithParam<int> {
   PunningTest()
       : memory_(std::make_unique<FlatDemandMemory>()),
         state_(::coralnpu::sim::CreateCoralNPUM4State("test", RiscVXlen::RV32,
-                                                      memory_.get())) {
-    auto matrix_status = ::mpact::sim::riscv::RiscVZvtMatrixState::Create(
-        state_.get(), /*kTe=*/GetParam());
-    CHECK_OK(matrix_status);
-    matrix_ = std::move(*matrix_status);
+                                                      memory_.get())) {}
+
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(matrix_,
+                         ::mpact::sim::riscv::RiscVZvtMatrixState::Create(
+                             state_.get(), /*kTe=*/GetParam()));
   }
 
   std::unique_ptr<FlatDemandMemory> memory_;
@@ -83,7 +101,9 @@ TEST_P(PunningTest, IsBijectionPerTew) {
     for (int tile : cfg.tiles) {
       for (int row = 0; row < cfg.effective_tile_edge; row++) {
         for (int col = 0; col < cfg.effective_tile_edge; col++) {
-          int offset = matrix_->Punning(tile, row, col, cfg.tile_element_width);
+          ASSERT_OK_AND_ASSIGN(
+              int offset, matrix_->GetPunningOffset(tile, row, col,
+                                                    cfg.tile_element_width));
           ASSERT_GE(offset, 0);
           ASSERT_LE(offset + kElemBytes, kBufferBytes)
               << "tile_element_width=" << cfg.tile_element_width
@@ -107,12 +127,13 @@ TEST_P(PunningTest, GetSetElemRoundTrip) {
   // TILE_ELEMENT_WIDTH=32 int32 tile mt0.
   for (int row = 0; row < kTe; row++) {
     for (int col = 0; col < kTe; col++) {
-      matrix_->SetElem<int32_t>(0, row, col, 32, row * 100 + col);
+      ABSL_ASSERT_OK(matrix_->SetElem<int32_t>(0, row, col, 32, row * 100 + col));
     }
   }
   for (int row = 0; row < kTe; row++) {
     for (int col = 0; col < kTe; col++) {
-      EXPECT_EQ((matrix_->GetElem<int32_t>(0, row, col, 32)), row * 100 + col);
+      EXPECT_THAT(matrix_->GetElem<int32_t>(0, row, col, 32),
+                  ::absl_testing::IsOkAndHolds(row * 100 + col));
     }
   }
 }

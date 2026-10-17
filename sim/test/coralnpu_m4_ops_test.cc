@@ -22,8 +22,9 @@
 #include "sim/coralnpu_m4_state.h"
 #include "sim/coralnpu_m4_user_decoder.h"
 #include "sim/coralnpu_v2_state.h"
+#include "googlemock/include/gmock/gmock.h"
 #include "googletest/include/gtest/gtest.h"
-#include "absl/log/check.h"
+#include "absl/status/status_matchers.h"  // NOLINT(misc-include-cleaner)
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
 #include "riscv/riscv_register.h"
@@ -33,12 +34,29 @@
 #include "mpact/sim/generic/instruction.h"
 #include "mpact/sim/util/memory/flat_demand_memory.h"
 
+/* start - new test macros */
+#define ABSL_EXPECT_OK(expression) \
+  EXPECT_THAT(expression, ::absl_testing::IsOk())
+#define ABSL_ASSERT_OK(expression) \
+  ASSERT_THAT(expression, ::absl_testing::IsOk())
+/* end - new test macros */
+
+/* start - helper test macro */
+#define CONCAT_INNER(a, b) a##b
+#define CONCAT(a, b) CONCAT_INNER(a, b)
+#define ASSERT_OK_AND_ASSIGN(lhs, rexpr)                      \
+  auto CONCAT(status_or_line_, __LINE__) = (rexpr);           \
+  ABSL_ASSERT_OK(CONCAT(status_or_line_, __LINE__));               \
+  lhs = std::move(CONCAT(status_or_line_, __LINE__)).value();
+/* end - helper test macro */
+
 namespace {
 
 using ::coralnpu::sim::CoralNPUM4State;
 using ::coralnpu::sim::CoralNPUM4UserDecoder;
 using ::coralnpu::sim::MemoryPermission;
 using ::mpact::sim::generic::Instruction;
+using ::mpact::sim::riscv::kRiscVMtypeCsrIndex;
 using ::mpact::sim::riscv::RiscVVectorState;
 using ::mpact::sim::riscv::RiscVXlen;
 using ::mpact::sim::riscv::RiscVZvtMatrixState;
@@ -101,11 +119,10 @@ class CoralNPUM4OpsTest : public ::testing::Test {
     }
     rvv_ = std::make_unique<RiscVVectorState>(
         state_.get(), coralnpu::sim::kCoralNPUV2VectorByteLength);
-    auto matrix_status = RiscVZvtMatrixState::Create(state_.get());
-    CHECK_OK(matrix_status);
-    matrix_ = std::move(*matrix_status);
     decoder_ =
         std::make_unique<CoralNPUM4UserDecoder>(state_.get(), memory_.get());
+    state_->mstatus()->set_vs(1);
+    state_->mstatus()->Submit();
     state_->AddMemoryRegion(kInstAddress, 0x100,
                             MemoryPermission::kReadWriteExecute);
     state_->AddMemoryRegion(kDataAddress, 0x1000, MemoryPermission::kReadWrite);
@@ -115,6 +132,10 @@ class CoralNPUM4OpsTest : public ::testing::Test {
           was_trap_handler_called_ = true;
           return true;
         });
+  }
+
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(matrix_, RiscVZvtMatrixState::Create(state_.get()));
   }
 
   void SetXReg(int index, uint32_t value) {
@@ -178,10 +199,14 @@ TEST_F(CoralNPUM4OpsTest, Vtmms_Int8Matmul) {
   Execute(MakeVMatrix(0b111'100, /*vs2=*/8, /*vs1=*/16, 0b000, /*mtd=*/1));
 
   // A^T*B = [[1,3],[2,4]] * [[5,6],[7,8]] = [[26,30],[38,44]].
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 0, 0, 32)), 26);
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 0, 1, 32)), 30);
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 1, 0, 32)), 38);
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 1, 1, 32)), 44);
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 0, 0, 32),
+              ::absl_testing::IsOkAndHolds(26));
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 0, 1, 32),
+              ::absl_testing::IsOkAndHolds(30));
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 1, 0, 32),
+              ::absl_testing::IsOkAndHolds(38));
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 1, 1, 32),
+              ::absl_testing::IsOkAndHolds(44));
 }
 
 // fp32 x fp32 -> fp32, K=1 (outer product).
@@ -198,10 +223,14 @@ TEST_F(CoralNPUM4OpsTest, Vtfmm_Fp32Matmul) {
   Execute(MakeVMatrix(0b111'100, /*vs2=*/8, /*vs1=*/16, 0b001, /*mtd=*/0));
 
   // Outer product [1,2]^T * [3,4] = [[3,4],[6,8]].
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 0, 0, 32)), 3.0f);
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 0, 1, 32)), 4.0f);
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 1, 0, 32)), 6.0f);
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 1, 1, 32)), 8.0f);
+  EXPECT_THAT(matrix_->GetElem<float>(0, 0, 0, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(3.0f)));
+  EXPECT_THAT(matrix_->GetElem<float>(0, 0, 1, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(4.0f)));
+  EXPECT_THAT(matrix_->GetElem<float>(0, 1, 0, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(6.0f)));
+  EXPECT_THAT(matrix_->GetElem<float>(0, 1, 1, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(8.0f)));
 }
 
 // bf16 x bf16 -> fp32, K=2.
@@ -226,10 +255,14 @@ TEST_F(CoralNPUM4OpsTest, VtfmmAlt_Bf16Matmul) {
   Execute(MakeVMatrix(0b111'100, /*vs2=*/8, /*vs1=*/16, 0b001, /*mtd=*/1));
 
   // Same operands as the int8 case -> [[26,30],[38,44]].
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 0, 0, 32)), 26.0f);
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 0, 1, 32)), 30.0f);
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 1, 0, 32)), 38.0f);
-  EXPECT_FLOAT_EQ((matrix_->GetElem<float>(0, 1, 1, 32)), 44.0f);
+  EXPECT_THAT(matrix_->GetElem<float>(0, 0, 0, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(26.0f)));
+  EXPECT_THAT(matrix_->GetElem<float>(0, 0, 1, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(30.0f)));
+  EXPECT_THAT(matrix_->GetElem<float>(0, 1, 0, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(38.0f)));
+  EXPECT_THAT(matrix_->GetElem<float>(0, 1, 1, 32),
+              ::absl_testing::IsOkAndHolds(::testing::FloatEq(44.0f)));
 }
 
 // vtmms accumulates into the existing tile (C += A^T*B): running it twice
@@ -243,21 +276,25 @@ TEST_F(CoralNPUM4OpsTest, VtmmsAccumulates) {
   uint32_t word = MakeVMatrix(0b111'100, 8, 16, 0b000, 1);
   Execute(word);
   Execute(word);
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 0, 0, 32)), 52);  // 2 * 26.
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 1, 1, 32)), 88);  // 2 * 44.
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 0, 0, 32),
+              ::absl_testing::IsOkAndHolds(52));  // 2 * 26.
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 1, 1, 32),
+              ::absl_testing::IsOkAndHolds(88));  // 2 * 44.
 }
 
 // vtzero clears the tm x tn submatrix.
 TEST_F(CoralNPUM4OpsTest, VtzeroClearsSubmatrix) {
   Configure(/*mtype=*/0x3 | (2u << 5) | (2u << 10), /*vtype=*/0, /*tn=*/2);
   for (int r = 0; r < 2; r++)
-    for (int c = 0; c < 2; c++) matrix_->SetElem<int32_t>(0, r, c, 32, 99);
+    for (int c = 0; c < 2; c++)
+      ABSL_ASSERT_OK(matrix_->SetElem<int32_t>(0, r, c, 32, 99));
   // vtzero mt0: func6=010000, vs2=11110, vs1=0, func3=110, rd=tttt0 -> tile 0.
   Execute((0b010'000u << 26) | (1u << 25) | (0b11110u << 20) | (0b110u << 12) |
           0b101'0111u);
   for (int r = 0; r < 2; r++)
     for (int c = 0; c < 2; c++)
-      EXPECT_EQ((matrix_->GetElem<int32_t>(0, r, c, 32)), 0);
+      EXPECT_THAT(matrix_->GetElem<int32_t>(0, r, c, 32),
+                  ::absl_testing::IsOkAndHolds(0));
 }
 
 // vtmv.t.v then vtmv.v.t round-trips a vector through a tile row
@@ -269,8 +306,10 @@ TEST_F(CoralNPUM4OpsTest, VtmvRoundTrip) {
 
   // vtmv.t.v: v8 -> tile0 row0. func6=010111, vs2=8, vs1(rs1)=3, func3=110.
   Execute(MakeVArith(0b010'111, /*vs2=*/8, /*vs1=*/3, 0b110, /*vd=*/0));
-  EXPECT_EQ((matrix_->GetElem<uint8_t>(0, 0, 0, 8)), 10);
-  EXPECT_EQ((matrix_->GetElem<uint8_t>(0, 0, 3, 8)), 40);
+  EXPECT_THAT(matrix_->GetElem<uint8_t>(0, 0, 0, 8),
+              ::absl_testing::IsOkAndHolds(10));
+  EXPECT_THAT(matrix_->GetElem<uint8_t>(0, 0, 3, 8),
+              ::absl_testing::IsOkAndHolds(40));
 
   // vtmv.v.t: tile0 row0 -> v24. func6=010000, vs2=11111, vs1(rs1)=3, vd=24.
   Execute(MakeVArith(0b010'000, /*vs2=*/0b11111, /*vs1=*/3, 0b110, /*vd=*/24));
@@ -285,8 +324,8 @@ TEST_F(CoralNPUM4OpsTest, VtmvRoundTrip) {
 // vtse32 then vtle32 round-trips a tile row through memory.
 TEST_F(CoralNPUM4OpsTest, VtseVtleRoundTrip) {
   Configure(/*mtype=*/0x3 | (2u << 5) | (2u << 10), /*vtype=*/0, /*tn=*/2);
-  matrix_->SetElem<int32_t>(0, 0, 0, 32, 0x11111111);
-  matrix_->SetElem<int32_t>(0, 0, 1, 32, 0x22222222);
+  ABSL_ASSERT_OK(matrix_->SetElem<int32_t>(0, 0, 0, 32, 0x11111111));
+  ABSL_ASSERT_OK(matrix_->SetElem<int32_t>(0, 0, 1, 32, 0x22222222));
 
   SetXReg(5, kDataAddress);
   SetXReg(4, MakeTss(/*tile=*/0, /*pattern=*/0, /*index=*/0));  // row 0.
@@ -303,10 +342,10 @@ TEST_F(CoralNPUM4OpsTest, VtseVtleRoundTrip) {
   // vtle32 x4, (x5) into tile0 row 1.
   SetXReg(4, MakeTss(/*tile=*/0, /*pattern=*/0, /*index=*/1));  // row 1.
   Execute(MakeVtMem(/*nf=*/0b010, /*rs2=*/4, /*rs1=*/5, 0b000'0111));
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 1, 0, 32)),
-            static_cast<int32_t>(0x11111111));
-  EXPECT_EQ((matrix_->GetElem<int32_t>(0, 1, 1, 32)),
-            static_cast<int32_t>(0x22222222));
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 1, 0, 32),
+              ::absl_testing::IsOkAndHolds(static_cast<int32_t>(0x11111111)));
+  EXPECT_THAT(matrix_->GetElem<int32_t>(0, 1, 1, 32),
+              ::absl_testing::IsOkAndHolds(static_cast<int32_t>(0x22222222)));
 }
 
 // vtse32 then vtle32 round-trips a full tile row through memory.
@@ -314,7 +353,7 @@ TEST_F(CoralNPUM4OpsTest, VtseVtleRoundTrip_FullRow) {
   // mtype=0x3 (eew=32), vtype=0, tn=16 to cover a larger row that exceeds te/2.
   Configure(/*mtype=*/0x3 | (2u << 5) | (2u << 10), /*vtype=*/0, /*tn=*/16);
   for (int i = 0; i < 16; i++) {
-    matrix_->SetElem<int32_t>(0, 0, i, 32, 0x11111110 + i);
+    ABSL_ASSERT_OK(matrix_->SetElem<int32_t>(0, 0, i, 32, 0x11111110 + i));
   }
 
   SetXReg(5, kDataAddress);
@@ -327,8 +366,9 @@ TEST_F(CoralNPUM4OpsTest, VtseVtleRoundTrip_FullRow) {
   Execute(MakeVtMem(/*nf=*/0b010, /*rs2=*/4, /*rs1=*/5, 0b000'0111));
 
   for (int i = 0; i < 16; i++) {
-    EXPECT_EQ((matrix_->GetElem<int32_t>(0, 1, i, 32)),
-              static_cast<int32_t>(0x11111110 + i));
+    EXPECT_THAT(
+        matrix_->GetElem<int32_t>(0, 1, i, 32),
+        ::absl_testing::IsOkAndHolds(static_cast<int32_t>(0x11111110 + i)));
   }
 }
 
@@ -347,9 +387,9 @@ TEST_F(CoralNPUM4OpsTest, DecoderInvalidAddress) {
 }
 
 TEST_F(CoralNPUM4OpsTest, AsUint64) {
-  auto result = state_->csr_set()->GetCsr(0xC23);  // kRiscVMtypeCsrIndex
-  ASSERT_TRUE(result.ok());
-  EXPECT_EQ((*result)->AsUint64(), 0);
+  ASSERT_OK_AND_ASSIGN(auto* csr,
+                       state_->csr_set()->GetCsr(kRiscVMtypeCsrIndex));
+  EXPECT_EQ(csr->AsUint64(), 0);
 }
 
 TEST_F(CoralNPUM4OpsTest, MemoryAccessFault) {
@@ -420,8 +460,8 @@ TEST_F(CoralNPUM4OpsTest, MemoryAccessFault_Vtse32_Mutant) {
 // vtse64 then vtle64 round-trips a tile row through memory.
 TEST_F(CoralNPUM4OpsTest, VtseVtle64RoundTrip) {
   Configure(/*mtype=*/0x3 | (2u << 5) | (2u << 10), /*vtype=*/0, /*tn=*/2);
-  matrix_->SetElem<int64_t>(0, 0, 0, 64, 0x1111111122222222ll);
-  matrix_->SetElem<int64_t>(0, 0, 1, 64, 0x3333333344444444ll);
+  ABSL_ASSERT_OK(matrix_->SetElem<int64_t>(0, 0, 0, 64, 0x1111111122222222ll));
+  ABSL_ASSERT_OK(matrix_->SetElem<int64_t>(0, 0, 1, 64, 0x3333333344444444ll));
 
   SetXReg(5, kDataAddress);
   SetXReg(4, MakeTss(/*tile=*/0, /*pattern=*/0, /*index=*/0));  // row 0.
@@ -438,10 +478,12 @@ TEST_F(CoralNPUM4OpsTest, VtseVtle64RoundTrip) {
   // vtle64 x4, (x5) into tile0 row 1.
   SetXReg(4, MakeTss(/*tile=*/0, /*pattern=*/0, /*index=*/1));  // row 1.
   Execute(MakeVtMem(/*nf=*/0b011, /*rs2=*/4, /*rs1=*/5, 0b000'0111));
-  EXPECT_EQ((matrix_->GetElem<int64_t>(0, 1, 0, 64)),
-            static_cast<int64_t>(0x1111111122222222ll));
-  EXPECT_EQ((matrix_->GetElem<int64_t>(0, 1, 1, 64)),
-            static_cast<int64_t>(0x3333333344444444ll));
+  EXPECT_THAT(
+      matrix_->GetElem<int64_t>(0, 1, 0, 64),
+      ::absl_testing::IsOkAndHolds(static_cast<int64_t>(0x1111111122222222ll)));
+  EXPECT_THAT(
+      matrix_->GetElem<int64_t>(0, 1, 1, 64),
+      ::absl_testing::IsOkAndHolds(static_cast<int64_t>(0x3333333344444444ll)));
 }
 
 }  // namespace

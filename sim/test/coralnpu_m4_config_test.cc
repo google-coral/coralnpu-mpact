@@ -23,8 +23,9 @@
 #include "sim/coralnpu_m4_state.h"
 #include "sim/coralnpu_m4_user_decoder.h"
 #include "sim/coralnpu_v2_state.h"
+#include "googlemock/include/gmock/gmock.h"
 #include "googletest/include/gtest/gtest.h"
-#include "absl/log/check.h"
+#include "absl/status/status_matchers.h"  // NOLINT(misc-include-cleaner)
 #include "absl/strings/str_cat.h"
 #include "riscv/riscv_register.h"
 #include "riscv/riscv_state.h"
@@ -32,6 +33,22 @@
 #include "riscv/riscv_zvt_state.h"
 #include "mpact/sim/generic/instruction.h"
 #include "mpact/sim/util/memory/flat_demand_memory.h"
+
+/* start - new test macros */
+#define ABSL_EXPECT_OK(expression) \
+  EXPECT_THAT(expression, ::absl_testing::IsOk())
+#define ABSL_ASSERT_OK(expression) \
+  ASSERT_THAT(expression, ::absl_testing::IsOk())
+/* end - new test macros */
+
+/* start - helper test macro */
+#define CONCAT_INNER(a, b) a##b
+#define CONCAT(a, b) CONCAT_INNER(a, b)
+#define ASSERT_OK_AND_ASSIGN(lhs, rexpr)                      \
+  auto CONCAT(status_or_line_, __LINE__) = (rexpr);           \
+  ABSL_ASSERT_OK(CONCAT(status_or_line_, __LINE__));               \
+  lhs = std::move(CONCAT(status_or_line_, __LINE__)).value();
+/* end - helper test macro */
 
 namespace {
 
@@ -66,14 +83,17 @@ class CoralNPUM4ConfigTest : public ::testing::Test {
     }
     rvv_ = std::make_unique<RiscVVectorState>(
         state_.get(), ::coralnpu::sim::kCoralNPUV2VectorByteLength);
-    auto matrix_status = RiscVZvtMatrixState::Create(state_.get());
-    CHECK_OK(matrix_status);
-    matrix_ = std::move(*matrix_status);
     decoder_ =
         std::make_unique<CoralNPUM4UserDecoder>(state_.get(), memory_.get());
+    state_->mstatus()->set_vs(1);
+    state_->mstatus()->Submit();
     // Allow execute permission at the instruction address.
     state_->AddMemoryRegion(kInstAddress, 0x100,
                             MemoryPermission::kReadWriteExecute);
+  }
+
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(matrix_, RiscVZvtMatrixState::Create(state_.get()));
   }
 
   void SetXReg(int index, uint32_t value) {
@@ -86,12 +106,6 @@ class CoralNPUM4ConfigTest : public ::testing::Test {
     auto [reg, unused] =
         state_->GetRegister<RV32Register>(absl::StrCat("x", index));
     return reg->data_buffer()->Get<uint32_t>(0);
-  }
-
-  uint32_t Mtype() {
-    auto status_or_csr = state_->csr_set()->GetCsr(kRiscVMtypeCsrIndex);
-    CHECK_OK(status_or_csr);
-    return (*status_or_csr)->AsUint32();
   }
 
   // Writes `inst_word` to memory and decodes + executes it.
@@ -133,7 +147,9 @@ TEST_F(CoralNPUM4ConfigTest, MsetMtypeInt8ConfigClampsTkTm) {
   EXPECT_EQ(matrix_->tile_k(), 4);
   EXPECT_EQ(matrix_->tile_m(), 8);
   // The mtype CSR reads back the live value.
-  EXPECT_EQ(Mtype(), matrix_->mtype());
+  ASSERT_OK_AND_ASSIGN(auto* mtype_csr,
+                       state_->csr_set()->GetCsr(kRiscVMtypeCsrIndex));
+  EXPECT_EQ(mtype_csr->AsUint32(), matrix_->mtype());
 }
 
 // When mtwiden == 0 the matrix unit is unconfigured and mtype becomes 0.
