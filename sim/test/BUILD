@@ -219,6 +219,7 @@ cc_test(
     srcs = ["coralnpu_m4_state_test.cc"],
     deps = [
         "//sim:coralnpu_m4_state",
+        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status:status_matchers",
         "@com_google_googletest//:gtest_main",
         "@com_google_mpact-riscv//riscv:riscv_state",
@@ -250,6 +251,7 @@ cc_test(
         "//sim:coralnpu_m4_state",
         "//sim:coralnpu_m4_user_decoder",
         "//sim:coralnpu_v2_state",
+        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/strings",
         "@com_google_googletest//:gtest_main",
@@ -268,6 +270,7 @@ cc_test(
         "//sim:coralnpu_m4_state",
         "//sim:coralnpu_m4_user_decoder",
         "//sim:coralnpu_v2_state",
+        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
@@ -275,6 +278,7 @@ cc_test(
         "@com_google_mpact-riscv//riscv:riscv_state",
         "@com_google_mpact-riscv//riscv:riscv_zvt_state",
         "@mpact-sim//mpact/sim/generic:instruction",
+        "@mpact-sim//mpact/sim/generic:type_helpers",
         "@mpact-sim//mpact/sim/util/memory",
     ],
 )
@@ -410,6 +414,7 @@ cc_test(
 
 cc_test(
     name = "coralnpu_simulator_test",
+    size = "small",
     srcs = ["coralnpu_simulator_test.cc"],
     copts = ["-Werror"],
     data = [
@@ -417,6 +422,7 @@ cc_test(
         "testfiles/coralnpu_v2_rvv_add_intrinsic.elf",
     ],
     deps = [
+        ":coralnpu_m4_i8_matmul_generated",
         ":coralnpu_v2_rvv_add_intrinsic_generated",
         "//sim:coralnpu_architecture",
         "//sim:coralnpu_m3_user_decoder",
@@ -481,4 +487,17 @@ cc_test(
         "@com_google_googletest//:gtest_main",
         "@com_google_mpact-riscv//riscv:riscv_state",
     ],
+)
+
+genrule(
+    name = "coralnpu_m4_i8_matmul_generated_h",
+    srcs = ["testfiles/coralnpu_m4_i8_matmul.disassm"],
+    outs = ["coralnpu_m4_i8_matmul_generated.h"],
+    cmd = "awk -v header_guard=SIM_TEST_CORALNPU_M4_I8_MATMUL_GENERATED_H_ -v nested_namespace=coralnpu_m4_i8_matmul -f $(execpath testfiles/disassm_to_header.awk) $< > $@",
+    tools = ["testfiles/disassm_to_header.awk"],
+)
+
+cc_library(
+    name = "coralnpu_m4_i8_matmul_generated",
+    hdrs = ["coralnpu_m4_i8_matmul_generated.h"],
 )

@@ -30,6 +30,7 @@
 #include "sim/coralnpu_v2_state.h"
 #include "sim/coralnpu_v2_user_decoder.h"
 #include "sim/coralnpu_xstatus.h"
+#include "sim/test/coralnpu_m4_i8_matmul_generated.h"
 #include "sim/test/coralnpu_v2_rvv_add_intrinsic_generated.h"
 #include "googlemock/include/gmock/gmock.h"
 #include "googletest/include/gtest/gtest.h"
@@ -59,7 +60,7 @@
 #define ASSERT_OK_AND_ASSIGN(lhs, rexpr)                 \
   auto CONCAT(status_or_line_, __LINE__) = (rexpr);      \
   ABSL_ASSERT_OK(CONCAT(status_or_line_, __LINE__));          \
-  lhs = std::move(CONCAT(status_or_line_, __LINE__)).value();
+  lhs = *std::move(CONCAT(status_or_line_, __LINE__));
 /* end - helper test macro */
 
 constexpr uint32_t kOutputAddress = 0x10810;
@@ -87,7 +88,6 @@ using ::coralnpu::sim::MemoryPermission;
 using ::coralnpu::sim::test_data::coralnpu_v2_rvv_add_intrinsic::
     GetInstructions;
 using ::mpact::sim::generic::DataBuffer;
-using ::mpact::sim::generic::operator*;  // NOLINT
 using ::mpact::sim::util::ElfProgramLoader;
 using ::mpact::sim::util::FlatDemandMemory;
 using ::testing::Each;
@@ -647,3 +647,52 @@ INSTANTIATE_TEST_SUITE_P(Architecture, CoralNPUSimulatorSemihostTest,
                          ArchitectureName);
 
 }  // namespace
+
+TEST_P(CoralNPUSimulatorParamTest, TestMatmulI8EndToEnd) {
+  if (GetParam() != Architecture::kM4) {
+    return;  // M4 matrices only.
+  }
+  CoralNPUSimulatorOptions options;
+  options.architecture = GetParam();
+  options.exit_on_ebreak = true;
+  options.memory_regions.push_back(
+      {.start_address = 0x0,
+       .length = 0x20000,
+       .permissions = MemoryPermission::kReadWriteExecute});
+  auto simulator = std::make_unique<CoralNPUSimulator>(options);
+
+  using ::coralnpu::sim::test_data::coralnpu_m4_i8_matmul::GetInstructions;
+  auto instructions = GetInstructions();
+  for (const auto& inst : instructions) {
+    ABSL_ASSERT_OK(simulator->WriteMemory(inst.address, &inst.instruction,
+                                     sizeof(inst.instruction)));
+  }
+
+  // Initialize mstatus with FS/VS/MS=Initial to avoid Illegal Instruction traps
+  // on vector, floating-point, and matrix operations.
+  constexpr uint32_t kMstatusFsInitial = 3u << 9;
+  constexpr uint32_t kMstatusVsInitial = 3u << 13;
+  constexpr uint32_t kMstatusMsInitial = 3u << 29;
+  constexpr uint32_t kMstatusEnableAll =
+      kMstatusFsInitial | kMstatusVsInitial | kMstatusMsInitial;
+  ABSL_ASSERT_OK(simulator->WriteRegister("mstatus", kMstatusEnableAll));
+
+  // Initialize the stack pointer to the top of mapped memory so local variables
+  // in the unoptimized C payload do not trigger unmapped Access Fault loops.
+  ABSL_ASSERT_OK(simulator->WriteRegister("sp", 0x20000));
+
+  // Execute until ebreak.
+  ABSL_ASSERT_OK(simulator->WriteRegister("pc", instructions.front().address));
+  ABSL_ASSERT_OK(simulator->Run());
+  ABSL_ASSERT_OK(simulator->Wait());
+
+  std::vector<int32_t> output(4, 0);
+  constexpr uint32_t kOutputAddress = 0x10000u;
+  ABSL_ASSERT_OK(simulator->ReadMemory(kOutputAddress, output.data(),
+                                  4 * sizeof(int32_t)));
+
+  EXPECT_EQ(output[0], 26);
+  EXPECT_EQ(output[1], 30);
+  EXPECT_EQ(output[2], 38);
+  EXPECT_EQ(output[3], 44);
+}

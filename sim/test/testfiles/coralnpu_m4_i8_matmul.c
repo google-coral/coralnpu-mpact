@@ -29,18 +29,18 @@
 //   A = [[1,2],[3,4]] (row-major), B = [[5,6],[7,8]]
 //   C = [[26,30],[38,44]] (int32), written to OUT_ADDR.
 
-#include <stdint.h>
+typedef signed char int8_t;
+typedef unsigned int uint32_t;
 
 #define VME_WORD(w) __asm__ volatile(".word %0" ::"i"(w))
 
 #define OUT_ADDR 0x10000u
 
-// Inputs materialized in registers/memory by ordinary instructions (the
-// header-load test path only writes .text, not .data).
-static inline void store_i8x2(volatile int8_t* p, int8_t a, int8_t b) {
-  p[0] = a;
-  p[1] = b;
-}
+#define STORE_I8X2(p, a, b) \
+  {                         \
+    (p)[0] = (a);           \
+    (p)[1] = (b);           \
+  }
 
 void _start(void) {
   // Scratch buffers for the A/B rows (on a fixed data address range).
@@ -48,19 +48,21 @@ void _start(void) {
   volatile int8_t* a1 = (volatile int8_t*)0x10110;  // A row 1.
   volatile int8_t* b0 = (volatile int8_t*)0x10120;  // B row 0.
   volatile int8_t* b1 = (volatile int8_t*)0x10130;  // B row 1.
-  store_i8x2(a0, 1, 2);
-  store_i8x2(a1, 3, 4);
-  store_i8x2(b0, 5, 6);
-  store_i8x2(b1, 7, 8);
+  STORE_I8X2(a0, 1, 2);
+  STORE_I8X2(a1, 3, 4);
+  STORE_I8X2(b0, 5, 6);
+  STORE_I8X2(b1, 7, 8);
 
   // 1) Configure: mtype = mtwiden=3 (TWIDEN=4), tk=2, tm=2; vtype = SEW=8.
   //    a3 = mtype (0x843), a4 = vtype (0). msetmtype a3, a4.
-  __asm__ volatile("li a3, 0x843");
-  __asm__ volatile("li a4, 0");
-  VME_WORD(0x82E6F057);  // msetmtype rs1=a3(13), rs2=a4(14).
+  register uint32_t a3 __asm__("a3") = 0x843;
+  register uint32_t a4 __asm__("a4") = 0;
+  __asm__ volatile(".word 0x84E6F057" ::"r"(a3),
+                   "r"(a4));  // msetmtype rs1=a3(13), rs2=a4(14).
+
   //    tn = vl = 2 via msettn (a5 = 2).
-  __asm__ volatile("li a5, 2");
-  VME_WORD(0x8407F057);  // msettn rd=x0, rs1=a5(15).
+  register uint32_t a5 __asm__("a5") = 2;
+  __asm__ volatile(".word 0x8807F057" ::"r"(a5));  // msettn rd=x0, rs1=a5(15).
 
   // 2) Load A rows -> v8, v10 and B rows -> v16, v18 (stride 8/KMAX = 2 regs).
   __asm__ volatile("vle8.v v8,  (%0)" ::"r"(a0));
@@ -72,14 +74,12 @@ void _start(void) {
   VME_WORD(0xF28800F7);  // vtmms.tvv mt0, v8, v16.
 
   // 4) Store the two result rows to OUT_ADDR via vtse32 (TSS row index in a6).
-  __asm__ volatile("li a2, %0" ::"i"(OUT_ADDR));
-  __asm__ volatile("li a6, 0");  // TSS: tile 0, pattern row, index 0.
-  VME_WORD(0x53067027);          // vtse32 a6, (a2).
-  __asm__ volatile("addi a2, a2, 8");
-  __asm__ volatile("li a6, 1");  // TSS: row 1.
-  VME_WORD(0x53067027);          // vtse32 a6, (a2).
+  register uint32_t a2 __asm__("a2") = OUT_ADDR;
+  register uint32_t a6 __asm__("a6") = 0;
+  __asm__ volatile(".word 0x53067027" ::"r"(a2), "r"(a6));  // vtse32 a6, (a2).
+  a2 += 8;
+  a6 = 1;
+  __asm__ volatile(".word 0x53067027" ::"r"(a2), "r"(a6));  // vtse32 a6, (a2).
 
   __asm__ volatile("ebreak");
-  for (;;) {
-  }
 }

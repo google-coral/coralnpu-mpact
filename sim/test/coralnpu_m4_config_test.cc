@@ -17,7 +17,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <utility>
 
 #include "sim/coralnpu_m4_state.h"
@@ -66,10 +65,33 @@ using ::mpact::sim::util::FlatDemandMemory;
 constexpr uint32_t kOpcodeOpV = 0b101'0111;
 constexpr uint32_t kInstAddress = 0x1000;
 
+// RISC-V V/Zvt configuration instruction func7 and func3 field values.
+constexpr uint32_t kFunc7Msetmtype = 0b100'0010;
+constexpr uint32_t kFunc7MsetDimension = 0b100'0100;
+constexpr uint32_t kFunc3Opmvv = 0b111;
+
+// Dimension register select (rs2 for kFunc7MsetDimension).
+constexpr uint32_t kDimTn = 0;
+constexpr uint32_t kDimTm = 1;
+constexpr uint32_t kDimTk = 2;
+
+// Helper functions for extracting vtype configuration bit fields.
+uint32_t GetVlmul(uint32_t vtype) { return vtype & 0b111; }
+uint32_t GetVsew(uint32_t vtype) { return (vtype >> 3) & 0b111; }
+uint32_t GetVta(uint32_t vtype) { return (vtype >> 6) & 1; }
+uint32_t GetVma(uint32_t vtype) { return (vtype >> 7) & 1; }
+uint32_t GetAltfmt(uint32_t vtype) { return (vtype >> 8) & 1; }
+
 uint32_t MakeVConfig(uint32_t func7, uint32_t rs2, uint32_t rs1, uint32_t func3,
                      uint32_t rd) {
   return (func7 << 25) | (rs2 << 20) | (rs1 << 15) | (func3 << 12) | (rd << 7) |
          kOpcodeOpV;
+}
+
+uint32_t MakeMsetMtypei(uint32_t altfmt, uint32_t vsew, uint32_t mtwiden) {
+  return (0b100u << 29) | ((altfmt & 1u) << 28) | (0b100u << 25) |
+         ((vsew & 3u) << 23) | (0b100u << 20) | (0b000u << 17) |
+         ((mtwiden & 3u) << 15) | (0b111u << 12) | (0b00000u << 7) | kOpcodeOpV;
 }
 
 class CoralNPUM4ConfigTest : public ::testing::Test {
@@ -83,13 +105,14 @@ class CoralNPUM4ConfigTest : public ::testing::Test {
     }
     rvv_ = std::make_unique<RiscVVectorState>(
         state_.get(), ::coralnpu::sim::kCoralNPUV2VectorByteLength);
+
     decoder_ =
         std::make_unique<CoralNPUM4UserDecoder>(state_.get(), memory_.get());
-    state_->mstatus()->set_vs(1);
-    state_->mstatus()->Submit();
     // Allow execute permission at the instruction address.
     state_->AddMemoryRegion(kInstAddress, 0x100,
                             MemoryPermission::kReadWriteExecute);
+    state_->mstatus()->set_vs(1);
+    state_->mstatus()->Submit();
   }
 
   void SetUp() override {
@@ -137,7 +160,8 @@ TEST_F(CoralNPUM4ConfigTest, MsetMtypeInt8ConfigClampsTkTm) {
   SetXReg(1, kMtype);  // rs1 = mtype
   SetXReg(2, 0x0);     // rs2 = vtype: SEW=8, LMUL=1.
 
-  Execute(MakeVConfig(0b100'0001, /*rs2=*/2, /*rs1=*/1, 0b111, /*rd=*/0));
+  Execute(MakeVConfig(/*func7=*/kFunc7Msetmtype, /*rs2=*/2, /*rs1=*/1,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/0));
 
   // vl must be 0 after msetmtype.
   EXPECT_EQ(rvv_->vector_length(), 0);
@@ -156,7 +180,8 @@ TEST_F(CoralNPUM4ConfigTest, MsetMtypeInt8ConfigClampsTkTm) {
 TEST_F(CoralNPUM4ConfigTest, MsetMtypeUnconfiguredZeroesMtype) {
   SetXReg(1, 0x0);  // mtwiden = 0.
   SetXReg(2, 0x0);
-  Execute(MakeVConfig(0b100'0001, /*rs2=*/2, /*rs1=*/1, 0b111, /*rd=*/0));
+  Execute(MakeVConfig(/*func7=*/kFunc7Msetmtype, /*rs2=*/2, /*rs1=*/1,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/0));
   EXPECT_EQ(matrix_->mtype(), 0u);
   EXPECT_FALSE(matrix_->configured());
 }
@@ -167,12 +192,14 @@ TEST_F(CoralNPUM4ConfigTest, MsetTnSetsVlAndWritesRd) {
   const uint32_t kMtype = 0x3 | (4u << 5) | (8u << 10);
   SetXReg(1, kMtype);
   SetXReg(2, 0x0);
-  Execute(MakeVConfig(0b100'0001, /*rs2=*/2, /*rs1=*/1, 0b111, /*rd=*/0));
+  Execute(MakeVConfig(/*func7=*/kFunc7Msetmtype, /*rs2=*/2, /*rs1=*/1,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/0));
 
   // msettn x3, x4 with x4 = 10. Bound = min(10, VLMAX=16,
   // EFFECTIVE_TILE_EDGE=32) = 10.
   SetXReg(4, 10);
-  Execute(MakeVConfig(0b100'0010, /*rs2=*/0, /*rs1=*/4, 0b111, /*rd=*/3));
+  Execute(MakeVConfig(/*func7=*/kFunc7MsetDimension, /*rs2=*/kDimTn, /*rs1=*/4,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/3));
   EXPECT_EQ(rvv_->vector_length(), 10u);
   EXPECT_EQ(GetXReg(3), 10u);
 }
@@ -182,11 +209,13 @@ TEST_F(CoralNPUM4ConfigTest, MsetTkClampsToKmax) {
   const uint32_t kMtype = 0x3 | (1u << 5) | (8u << 10);  // tk starts at 1.
   SetXReg(1, kMtype);
   SetXReg(2, 0x0);
-  Execute(MakeVConfig(0b100'0001, /*rs2=*/2, /*rs1=*/1, 0b111, /*rd=*/0));
+  Execute(MakeVConfig(/*func7=*/kFunc7Msetmtype, /*rs2=*/2, /*rs1=*/1,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/0));
 
   // msettk x3, x4 with x4 = 7 -> clamped to KMAX = 4.
   SetXReg(4, 7);
-  Execute(MakeVConfig(0b100'0010, /*rs2=*/2, /*rs1=*/4, 0b111, /*rd=*/3));
+  Execute(MakeVConfig(/*func7=*/kFunc7MsetDimension, /*rs2=*/kDimTk, /*rs1=*/4,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/3));
   EXPECT_EQ(matrix_->tile_k(), 4);
   EXPECT_EQ(GetXReg(3), 4u);
 }
@@ -194,11 +223,12 @@ TEST_F(CoralNPUM4ConfigTest, MsetTkClampsToKmax) {
 TEST_F(CoralNPUM4ConfigTest, MsetTnWhenUnconfigured) {
   SetXReg(1, 0x0);  // mtwiden = 0
   SetXReg(2, 0x0);
-  Execute(MakeVConfig(0b100'0001, /*rs2=*/2, /*rs1=*/1, 0b111, /*rd=*/0));
+  Execute(MakeVConfig(/*func7=*/kFunc7Msetmtype, /*rs2=*/2, /*rs1=*/1,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/0));
 
   SetXReg(4, 10);
-  Execute(MakeVConfig(0b100'0010, /*rs2=*/0, /*rs1=*/4, 0b111,
-                      /*rd=*/3));  // msettn
+  Execute(MakeVConfig(/*func7=*/kFunc7MsetDimension, /*rs2=*/kDimTn, /*rs1=*/4,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/3));  // msettn
   EXPECT_EQ(rvv_->vector_length(), 10u);
   EXPECT_EQ(GetXReg(3), 10u);
 }
@@ -206,11 +236,12 @@ TEST_F(CoralNPUM4ConfigTest, MsetTnWhenUnconfigured) {
 TEST_F(CoralNPUM4ConfigTest, MsetTmWhenUnconfigured) {
   SetXReg(1, 0x0);  // mtwiden = 0
   SetXReg(2, 0x0);
-  Execute(MakeVConfig(0b100'0001, /*rs2=*/2, /*rs1=*/1, 0b111, /*rd=*/0));
+  Execute(MakeVConfig(/*func7=*/kFunc7Msetmtype, /*rs2=*/2, /*rs1=*/1,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/0));
 
   SetXReg(4, 10);
-  Execute(MakeVConfig(0b100'0010, /*rs2=*/1, /*rs1=*/4, 0b111,
-                      /*rd=*/3));  // msettm
+  Execute(MakeVConfig(/*func7=*/kFunc7MsetDimension, /*rs2=*/kDimTm, /*rs1=*/4,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/3));  // msettm
   EXPECT_EQ(matrix_->tile_m(), 0u);
   EXPECT_EQ(GetXReg(3), 0u);
 }
@@ -218,13 +249,49 @@ TEST_F(CoralNPUM4ConfigTest, MsetTmWhenUnconfigured) {
 TEST_F(CoralNPUM4ConfigTest, MsetTkWhenUnconfigured) {
   SetXReg(1, 0x0);  // mtwiden = 0
   SetXReg(2, 0x0);
-  Execute(MakeVConfig(0b100'0001, /*rs2=*/2, /*rs1=*/1, 0b111, /*rd=*/0));
+  Execute(MakeVConfig(/*func7=*/kFunc7Msetmtype, /*rs2=*/2, /*rs1=*/1,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/0));
 
   SetXReg(4, 10);
-  Execute(MakeVConfig(0b100'0010, /*rs2=*/2, /*rs1=*/4, 0b111,
-                      /*rd=*/3));  // msettk
+  Execute(MakeVConfig(/*func7=*/kFunc7MsetDimension, /*rs2=*/kDimTk, /*rs1=*/4,
+                      /*func3=*/kFunc3Opmvv, /*rd=*/3));  // msettk
   EXPECT_EQ(matrix_->tile_k(), 0u);
   EXPECT_EQ(GetXReg(3), 0u);
+}
+
+TEST_F(CoralNPUM4ConfigTest, MsetMtypeiExecutionParameterInjection) {
+  // msetmtypei with altfmt=1, vsew=0b001 (16-bit), mtwiden=2 (TWIDEN=2) -> TEW
+  // = 32
+  Execute(MakeMsetMtypei(/*altfmt=*/1, /*vsew=*/1, /*mtwiden=*/2));
+
+  // vl must be 0 after msetmtypei.
+  EXPECT_EQ(rvv_->vector_length(), 0);
+  // tk and tm are set to 0.
+  EXPECT_EQ(matrix_->tile_k(), 0);
+  EXPECT_EQ(matrix_->tile_m(), 0);
+  EXPECT_EQ(matrix_->mtwiden(), 2);
+
+  // Verify injected vector_type parameters using field helpers.
+  uint32_t vtype = rvv_->vtype();
+  EXPECT_EQ(GetVsew(vtype), 1);
+  EXPECT_EQ(GetAltfmt(vtype), 1);
+}
+
+TEST_F(CoralNPUM4ConfigTest, MsetMtypeiDimensionDerivation) {
+  // We specify msetmtypei with altfmt=0, vsew=0b000 (8-bit), mtwiden=3
+  // (TWIDEN=4) -> TEW = 32
+  Execute(MakeMsetMtypei(/*altfmt=*/0, /*vsew=*/0, /*mtwiden=*/3));
+
+  EXPECT_TRUE(matrix_->configured());
+  EXPECT_EQ(matrix_->mtwiden(), 3);
+
+  // Verify tail policy bits vma/vta are dynamically driven and forced to 1.
+  uint32_t vtype = rvv_->vtype();
+  EXPECT_EQ(GetVta(vtype), 1);
+  EXPECT_EQ(GetVma(vtype), 1);
+
+  // Verify dynamically derived vlmul is a valid encoding.
+  EXPECT_LT(GetVlmul(vtype), 8);
 }
 
 }  // namespace

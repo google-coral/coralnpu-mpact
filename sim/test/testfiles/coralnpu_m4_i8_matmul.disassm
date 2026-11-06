@@ -1,0 +1,83 @@
+
+coralnpu_m4_i8_matmul.elf:     file format elf32-littleriscv
+
+Disassembly of section .text:
+
+00000000 <_start>:
+       0: fd010113     	addi	sp, sp, -0x30
+       4: 02112623     	sw	ra, 0x2c(sp)
+       8: 02812423     	sw	s0, 0x28(sp)
+       c: 03010413     	addi	s0, sp, 0x30
+      10: 00010637     	lui	a2, 0x10
+      14: 10060513     	addi	a0, a2, 0x100
+      18: fea42a23     	sw	a0, -0xc(s0)
+      1c: 11060513     	addi	a0, a2, 0x110
+      20: fea42823     	sw	a0, -0x10(s0)
+      24: 12060513     	addi	a0, a2, 0x120
+      28: fea42623     	sw	a0, -0x14(s0)
+      2c: 13060513     	addi	a0, a2, 0x130
+      30: fea42423     	sw	a0, -0x18(s0)
+      34: ff442583     	lw	a1, -0xc(s0)
+      38: 00100513     	li	a0, 0x1
+      3c: 00a58023     	sb	a0, 0x0(a1)
+      40: ff442683     	lw	a3, -0xc(s0)
+      44: 00200593     	li	a1, 0x2
+      48: fcb42823     	sw	a1, -0x30(s0)
+      4c: 00b680a3     	sb	a1, 0x1(a3)
+      50: ff042683     	lw	a3, -0x10(s0)
+      54: 00300593     	li	a1, 0x3
+      58: 00b68023     	sb	a1, 0x0(a3)
+      5c: ff042683     	lw	a3, -0x10(s0)
+      60: 00400593     	li	a1, 0x4
+      64: 00b680a3     	sb	a1, 0x1(a3)
+      68: fec42683     	lw	a3, -0x14(s0)
+      6c: 00500593     	li	a1, 0x5
+      70: 00b68023     	sb	a1, 0x0(a3)
+      74: fec42683     	lw	a3, -0x14(s0)
+      78: 00600593     	li	a1, 0x6
+      7c: 00b680a3     	sb	a1, 0x1(a3)
+      80: fe842683     	lw	a3, -0x18(s0)
+      84: 00700593     	li	a1, 0x7
+      88: 00b68023     	sb	a1, 0x0(a3)
+      8c: fe842683     	lw	a3, -0x18(s0)
+      90: 00800593     	li	a1, 0x8
+      94: 00b680a3     	sb	a1, 0x1(a3)
+      98: 000015b7     	lui	a1, 0x1
+      9c: 84358593     	addi	a1, a1, -0x7bd
+      a0: feb42223     	sw	a1, -0x1c(s0)
+      a4: 00000593     	li	a1, 0x0
+      a8: feb42023     	sw	a1, -0x20(s0)
+      ac: fe442683     	lw	a3, -0x1c(s0)
+      b0: fe042703     	lw	a4, -0x20(s0)
+      b4: 57 f0 e6 84  	.word	0x84e6f057
+      b8: fd042683     	lw	a3, -0x30(s0)
+      bc: fcd42e23     	sw	a3, -0x24(s0)
+      c0: fdc42783     	lw	a5, -0x24(s0)
+      c4: 57 f0 07 88  	.word	0x8807f057
+      c8: ff442683     	lw	a3, -0xc(s0)
+      cc: 02068407     	vle8.v	v8, (a3)
+      d0: ff042683     	lw	a3, -0x10(s0)
+      d4: 02068507     	vle8.v	v10, (a3)
+      d8: fec42683     	lw	a3, -0x14(s0)
+      dc: 02068807     	vle8.v	v16, (a3)
+      e0: fe842683     	lw	a3, -0x18(s0)
+      e4: 02068907     	vle8.v	v18, (a3)
+      e8: f7 00 88 f2  	.word	0xf28800f7
+      ec: fcc42c23     	sw	a2, -0x28(s0)
+      f0: fcb42a23     	sw	a1, -0x2c(s0)
+      f4: fd842603     	lw	a2, -0x28(s0)
+      f8: fd442803     	lw	a6, -0x2c(s0)
+      fc: 27 70 06 53  	.word	0x53067027
+     100: fd842583     	lw	a1, -0x28(s0)
+     104: 00858593     	addi	a1, a1, 0x8
+     108: fcb42c23     	sw	a1, -0x28(s0)
+     10c: fca42a23     	sw	a0, -0x2c(s0)
+     110: fd842603     	lw	a2, -0x28(s0)
+     114: fd442803     	lw	a6, -0x2c(s0)
+     118: 27 70 06 53  	.word	0x53067027
+     11c: 00100073     	ebreak
+     120: fd040113     	addi	sp, s0, -0x30
+     124: 02c12083     	lw	ra, 0x2c(sp)
+     128: 02812403     	lw	s0, 0x28(sp)
+     12c: 03010113     	addi	sp, sp, 0x30
+     130: 00008067     	ret

@@ -43,17 +43,17 @@ cc_library(
 # MPACT-RiscV repo
 http_archive(
     name = "com_google_mpact-riscv",
-    sha256 = "7355ed1b8e1cb63ececd9454a1584784c2ca7169d48bf3b852d2b450915ec585",
-    strip_prefix = "mpact-riscv-1aefbd89a02e43788004ee366fd0733b57a0d70e",
-    url = "https://github.com/google/mpact-riscv/archive/1aefbd89a02e43788004ee366fd0733b57a0d70e.tar.gz",
+    sha256 = "3c086212302ed8cb5c232f2964596d543cbb0cdafe955c2728f96f699e27889f",
+    strip_prefix = "mpact-riscv-19f9b3c0c8670d8425ca237c28d2d6bf1079cfff",
+    url = "https://github.com/google/mpact-riscv/archive/19f9b3c0c8670d8425ca237c28d2d6bf1079cfff.tar.gz",
 )
 
 # MPACT-Sim repo
 http_archive(
     name = "mpact-sim",
-    sha256 = "2dc7e2463556f2e29bb6c2429833d9f672774dde79d4ced7f553703018c9e91c",
-    strip_prefix = "mpact-sim-9c43949f80bef9978654473d9703ac29de30bc34",
-    url = "https://github.com/google/mpact-sim/archive/9c43949f80bef9978654473d9703ac29de30bc34.tar.gz",
+    sha256 = "ec4485fecba6960c14419c7d2fe9e7b6bf837da5727f3ba57d6e886854c9beb0",
+    strip_prefix = "mpact-sim-11dfe5a8e841358b41e012bab1fc2fe18a229728",
+    url = "https://github.com/google/mpact-sim/archive/11dfe5a8e841358b41e012bab1fc2fe18a229728.tar.gz",
 )
 
 http_archive(

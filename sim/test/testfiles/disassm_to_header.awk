@@ -48,7 +48,16 @@ BEGIN {
 (NF > 2 && $1 ~ /^[0-9a-f]+:$/) {
     pc = $1;
     sub(/:$/, "", pc);
-    printf "    {0x%s, 0x%s},\n", pc, $2;
+    if (length($2) == 2 && length($3) == 2 && length($4) == 2 && length($5) == 2 && $2 ~ /^[0-9a-f]+$/) {
+        instruction = $5 $4 $3 $2;
+    } else if (length($2) == 2 && length($3) == 2 && $2 ~ /^[0-9a-f]+$/) {
+        instruction = $3 $2;
+    } else if ((length($2) == 4 || length($2) == 8) && $2 ~ /^[0-9a-f]+$/) {
+        instruction = $2;
+    } else {
+        instruction = $2;
+    }
+    printf "    {0x%s, 0x%s},\n", pc, instruction;
 }
 
 END {
