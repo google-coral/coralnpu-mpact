@@ -219,7 +219,6 @@ cc_test(
     srcs = ["coralnpu_m4_state_test.cc"],
     deps = [
         "//sim:coralnpu_m4_state",
-        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status:status_matchers",
         "@com_google_googletest//:gtest_main",
         "@com_google_mpact-riscv//riscv:riscv_state",
@@ -238,7 +237,6 @@ cc_test(
         "//sim:coralnpu_m4_user_decoder",
         "@com_google_googletest//:gtest_main",
         "@com_google_mpact-riscv//riscv:riscv_state",
-        "@mpact-sim//mpact/sim/generic:type_helpers",
         "@mpact-sim//mpact/sim/util/memory",
     ],
 )
@@ -251,7 +249,6 @@ cc_test(
         "//sim:coralnpu_m4_state",
         "//sim:coralnpu_m4_user_decoder",
         "//sim:coralnpu_v2_state",
-        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/strings",
         "@com_google_googletest//:gtest_main",
