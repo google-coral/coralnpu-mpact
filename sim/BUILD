@@ -633,8 +633,6 @@ cc_library(
     copts = ["-O3"],
     deps = [
         ":coralnpu_m4_state",
-        ":coralnpu_v2_state",
-        "@abseil-cpp//absl/log:check",
         "@com_google_mpact-riscv//riscv:riscv_state",
         "@com_google_mpact-riscv//riscv:riscv_zvt_instructions",
         "@com_google_mpact-riscv//riscv:riscv_zvt_state",
