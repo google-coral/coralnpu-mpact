@@ -16,19 +16,33 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include "sim/coralnpu_m3_enums.h"
+#include "sim/coralnpu_m3_user_decoder.h"
 #include "sim/coralnpu_v2_state.h"
 #include "googletest/include/gtest/gtest.h"
+#include "riscv/riscv_register.h"
 #include "riscv/riscv_state.h"
+#include "riscv/riscv_vector_state.h"
+#include "mpact/sim/generic/data_buffer.h"
+#include "mpact/sim/generic/instruction.h"
 #include "mpact/sim/generic/operand_interface.h"
 #include "mpact/sim/util/memory/flat_demand_memory.h"
 
 namespace {
 
 using ::coralnpu::sim::CoralNPUM3Encoding;
+using ::coralnpu::sim::CoralNPUM3UserDecoder;
 using ::coralnpu::sim::CreateCoralNPUV2State;
+using ::coralnpu::sim::kCoralNPUV2VectorByteLength;
+using ::coralnpu::sim::MemoryPermission;
+using ::mpact::sim::generic::DataBuffer;
+using ::mpact::sim::generic::Instruction;
+using ::mpact::sim::riscv::RiscVVectorState;
 using ::mpact::sim::riscv::RiscVXlen;
+using ::mpact::sim::riscv::RVFpRegister;
+using ::mpact::sim::riscv::RVVectorRegister;
 using ::mpact::sim::util::FlatDemandMemory;
 using SlotEnum = ::coralnpu::sim::isa32_m3::SlotEnum;
 using OpcodeEnum = ::coralnpu::sim::isa32_m3::OpcodeEnum;
@@ -54,6 +68,61 @@ TEST(CoralNPUM3EncodingTest, TestInvalidCsrIndex) {
   // It should return an ImmediateOperand with the CSR index.
   EXPECT_EQ(source_op->AsUint32(0), 0xFFF);
   delete source_op;
+}
+
+TEST(CoralNPUM3EncodingTest, DecodesAndExecutesVfmergeVfWithFrs1) {
+  auto memory = std::make_unique<FlatDemandMemory>();
+  auto state = CreateCoralNPUV2State("test", RiscVXlen::RV32, memory.get());
+  state->AddMemoryRegion(0x0, 0x1000, MemoryPermission::kReadExecute);
+  RiscVVectorState rvv(state.get(), kCoralNPUV2VectorByteLength);
+  for (int i = 0; i < 32; ++i) {
+    state->AddRegister<RVVectorRegister>("v" + std::to_string(i),
+                                         kCoralNPUV2VectorByteLength);
+  }
+  CoralNPUM3UserDecoder decoder(state.get(), memory.get());
+
+  // vfmerge.vfm v12, v9, f14, v0
+  constexpr uint32_t kVfmergeVfmWord = 0x5c975657U;
+  DataBuffer* inst_db = state->db_factory()->Allocate<uint32_t>(1);
+  inst_db->Set<uint32_t>(0, kVfmergeVfmWord);
+  memory->Store(0x0, inst_db);
+  inst_db->DecRef();
+
+  Instruction* inst = decoder.DecodeInstruction(0x0);
+  ASSERT_NE(inst, nullptr);
+  EXPECT_EQ(inst->opcode(), static_cast<int>(OpcodeEnum::kVfmergeVf));
+  ASSERT_GE(inst->SourcesSize(), 2);
+
+  state->GetRegister<RVFpRegister>("f14").first->data_buffer()->Set<uint64_t>(
+      0, 0xffffffff3f800000ULL);
+  state->GetRegister<RVVectorRegister>("v14")
+      .first->data_buffer()
+      ->Set<uint32_t>(0, 0x40000000U);
+
+  EXPECT_EQ(inst->Source(1)->AsUint64(0), 0xffffffff3f800000ULL);
+
+  // Execute vfmerge.vfm with SEW=32, LMUL=1, VL=4, and mask v0 = 0b0101.
+  rvv.SetVectorType(0b010'000);
+  rvv.set_vector_length(4);
+  state->GetRegister<RVVectorRegister>("v0").first->data_buffer()->Set<uint8_t>(
+      0, 0b0101U);
+  auto* v9_db = state->GetRegister<RVVectorRegister>("v9").first->data_buffer();
+  v9_db->Set<uint32_t>(0, 10U);
+  v9_db->Set<uint32_t>(1, 20U);
+  v9_db->Set<uint32_t>(2, 30U);
+  v9_db->Set<uint32_t>(3, 40U);
+
+  inst->Execute(nullptr);
+  state->AdvanceDelayLines();
+
+  auto* v12_db =
+      state->GetRegister<RVVectorRegister>("v12").first->data_buffer();
+  EXPECT_EQ(v12_db->Get<uint32_t>(0), 0x3f800000U);
+  EXPECT_EQ(v12_db->Get<uint32_t>(1), 20U);
+  EXPECT_EQ(v12_db->Get<uint32_t>(2), 0x3f800000U);
+  EXPECT_EQ(v12_db->Get<uint32_t>(3), 40U);
+
+  inst->DecRef();
 }
 
 }  // namespace
