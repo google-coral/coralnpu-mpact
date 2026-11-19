@@ -43,9 +43,9 @@ cc_library(
 # MPACT-RiscV repo
 http_archive(
     name = "com_google_mpact-riscv",
-    sha256 = "3c086212302ed8cb5c232f2964596d543cbb0cdafe955c2728f96f699e27889f",
-    strip_prefix = "mpact-riscv-19f9b3c0c8670d8425ca237c28d2d6bf1079cfff",
-    url = "https://github.com/google/mpact-riscv/archive/19f9b3c0c8670d8425ca237c28d2d6bf1079cfff.tar.gz",
+    sha256 = "32f97eade82139c78997455a6f916699ebf7c5397ae924897117dd8d94942f8d",
+    strip_prefix = "mpact-riscv-4262467a57837aa5de0a6283340868dd06d1dfe7",
+    url = "https://github.com/google/mpact-riscv/archive/4262467a57837aa5de0a6283340868dd06d1dfe7.tar.gz",
 )
 
 # MPACT-Sim repo

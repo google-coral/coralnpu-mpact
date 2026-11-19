@@ -17,14 +17,13 @@
 
 #include <cstdint>
 #include <memory>
-#include <utility>
+#include <utility>  // NOLINT(misc-include-cleaner)
 
 #include "sim/coralnpu_m4_state.h"
 #include "sim/coralnpu_m4_user_decoder.h"
 #include "sim/coralnpu_v2_state.h"
 #include "googlemock/include/gmock/gmock.h"
 #include "googletest/include/gtest/gtest.h"
-#include "absl/log/check.h"
 #include "absl/status/status_matchers.h"  // NOLINT(misc-include-cleaner)
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
@@ -108,6 +107,7 @@ constexpr uint32_t kNfE32 = 0b010;
 constexpr uint32_t kNfE64 = 0b011;
 
 constexpr uint32_t kVectorTypeSew16 = 0b001u << 3;
+constexpr uint32_t kVectorTypeAltfmt = 1u << 8;
 
 // Helper to construct mtype from mtwiden, tk, and tm fields.
 constexpr uint32_t MakeMtype(uint32_t mtwiden, uint32_t tk, uint32_t tm) {
@@ -333,8 +333,11 @@ TEST_F(CoralNPUM4OpsTest, Vtfmm_Fp32Matmul) {
 
 // bf16 x bf16 -> fp32, K=2.
 TEST_F(CoralNPUM4OpsTest, VtfmmAlt_Bf16Matmul) {
-  // mtype: mtwiden=2 (TWIDEN=2), tk=2, tm=2. vtype: SEW=16 (vsew=001).
-  Configure(kMtypeTwiden2Tk2Tm2, /*vtype=*/kVectorTypeSew16, /*tn=*/2);
+  // mtype: mtwiden=2 (TWIDEN=2), tk=2, tm=2. vtype: SEW=16 (vsew=001,
+  // altfmt=1).
+  Configure(/*mtype=*/kMtypeTwiden2Tk2Tm2,
+            /*vtype=*/kVectorTypeAltfmt | kVectorTypeSew16,
+            /*tn=*/2);
   ASSERT_EQ(matrix_->tile_k(), 2);
 
   // bf16 values stored as the high 16 bits of the fp32 pattern. Rows at

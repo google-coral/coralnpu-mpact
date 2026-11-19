@@ -267,7 +267,6 @@ cc_test(
         "//sim:coralnpu_m4_state",
         "//sim:coralnpu_m4_user_decoder",
         "//sim:coralnpu_v2_state",
-        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status:status_matchers",
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
