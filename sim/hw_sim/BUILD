@@ -15,6 +15,8 @@
 # load("@rules_cc//cc:defs.bzl", "cc_binary")
 # load("@rules_cc//cc:defs.bzl", "cc_library")
 
+package(default_visibility = ["//visibility:public"])
+
 cc_library(
     name = "coralnpu_simulator_headers",
     hdrs = [
@@ -37,6 +39,7 @@ cc_library(
         "@com_google_mpact-riscv//riscv:riscv_state",
         "@com_google_mpact-riscv//riscv:riscv_top",
         "@mpact-sim//mpact/sim/generic:core",
+        "@mpact-sim//mpact/sim/generic:core_debug_interface",
         "@mpact-sim//mpact/sim/generic:instruction",
         "@mpact-sim//mpact/sim/util/memory",
     ],

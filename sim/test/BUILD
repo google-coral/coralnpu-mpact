@@ -498,3 +498,14 @@ cc_library(
     name = "coralnpu_m4_i8_matmul_generated",
     hdrs = ["coralnpu_m4_i8_matmul_generated.h"],
 )
+
+cc_test(
+    name = "mpact_simulator_test",
+    size = "small",
+    srcs = ["mpact_simulator_test.cc"],
+    deps = [
+        "//sim/hw_sim:coralnpu_simulator_headers",
+        "//sim/hw_sim:mpact_simulator",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
