@@ -262,4 +262,112 @@ TEST(MpactSimulatorTest, RunResetsCoreStatusAfterEbreak) {
   EXPECT_FALSE(state.fault);
 }
 
+TEST(MpactSimulatorTest, TraceCallbackAfterUntracedRunInvalidatesDecodeCache) {
+  std::unique_ptr<CoralNPUSimulator> sim(coralnpu_simulator_mpact_create());
+  LoadProgram(sim.get(), /*addr=*/0x0, {kAddiX1X0_42, kMpause});
+
+  // First run executes without tracing, caching unwrapped instructions.
+  sim->Run(/*start_addr=*/0x0);
+  ASSERT_TRUE(sim->WaitForTermination(/*timeout=*/0));
+
+  // Enabling tracing on a reused simulator must invalidate cached unwrapped
+  // instructions so the trace callback receives all executed instructions.
+  std::vector<TraceEntry> trace;
+  EXPECT_TRUE(sim->SetTraceCallback(
+      [&](uint32_t pc, uint32_t inst, std::string& disasm) {
+        trace.push_back({pc, inst, disasm});
+      },
+      /*disasm=*/true));
+  sim->Run(/*start_addr=*/0x0);
+  ASSERT_TRUE(sim->WaitForTermination(/*timeout=*/0));
+
+  ASSERT_EQ(trace.size(), 2u);
+  EXPECT_EQ(trace[0].pc, 0x0u);
+  EXPECT_EQ(trace[0].encoding, kAddiX1X0_42);
+  EXPECT_FALSE(trace[0].disassembly.empty());
+  EXPECT_EQ(trace[1].pc, 0x4u);
+  EXPECT_EQ(trace[1].encoding, kMpause);
+  EXPECT_FALSE(trace[1].disassembly.empty());
+
+  // Switching back to untraced stops reporting and drops wrapped entries.
+  trace.clear();
+  EXPECT_TRUE(sim->SetTraceCallback(nullptr, /*disasm=*/false));
+  sim->Run(/*start_addr=*/0x0);
+  ASSERT_TRUE(sim->WaitForTermination(/*timeout=*/0));
+  EXPECT_TRUE(trace.empty());
+
+  // Re-enabling tracing invalidates the untraced entries again.
+  EXPECT_TRUE(sim->SetTraceCallback(
+      [&](uint32_t pc, uint32_t inst, std::string& disasm) {
+        trace.push_back({pc, inst, disasm});
+      },
+      /*disasm=*/false));
+  sim->Run(/*start_addr=*/0x0);
+  ASSERT_TRUE(sim->WaitForTermination(/*timeout=*/0));
+
+  ASSERT_EQ(trace.size(), 2u);
+  EXPECT_EQ(trace[0].pc, 0x0u);
+  EXPECT_EQ(trace[0].encoding, kAddiX1X0_42);
+  EXPECT_TRUE(trace[0].disassembly.empty());
+  EXPECT_EQ(trace[1].pc, 0x4u);
+  EXPECT_EQ(trace[1].encoding, kMpause);
+  EXPECT_TRUE(trace[1].disassembly.empty());
+}
+
+TEST(MpactSimulatorTest, SetTraceCallbackWhileRunningReturnsFalse) {
+  std::unique_ptr<CoralNPUSimulator> sim(coralnpu_simulator_mpact_create());
+  LoadProgram(sim.get(), /*addr=*/0x0, {kAddiX1X0_42, kMpause});
+
+  std::vector<uint32_t> traced_pcs;
+  bool mid_run_set_result = true;
+  EXPECT_TRUE(sim->SetTraceCallback(
+      [&](uint32_t pc, uint32_t /*inst*/, std::string& /*disasm*/) {
+        traced_pcs.push_back(pc);
+        if (pc == 0x0u) {
+          mid_run_set_result = sim->SetTraceCallback(nullptr, /*disasm=*/false);
+        }
+      },
+      /*disasm=*/false));
+
+  sim->Run(/*start_addr=*/0x0);
+  ASSERT_TRUE(sim->WaitForTermination(/*timeout=*/0));
+
+  EXPECT_FALSE(mid_run_set_result);
+  ASSERT_EQ(traced_pcs.size(), 2u);
+  EXPECT_EQ(traced_pcs[0], 0x0u);
+  EXPECT_EQ(traced_pcs[1], 0x4u);
+
+  // Clearing the callback succeeds once the core has stopped.
+  EXPECT_TRUE(sim->SetTraceCallback(nullptr, /*disasm=*/false));
+}
+
+TEST(MpactSimulatorTest, SetMemoryAccessCallbackWhileRunningReturnsFalse) {
+  std::unique_ptr<CoralNPUSimulator> sim(coralnpu_simulator_mpact_create());
+  LoadProgram(sim.get(), /*addr=*/0x0,
+              {kLuiX2_0x10, kAddiX1X0_42, kSwX1_0X2, kLwX3_0X2, kMpause});
+
+  std::vector<MemoryAccess> accesses;
+  bool mid_run_set_result = true;
+  EXPECT_TRUE(sim->SetMemoryAccessCallback(
+      [&](uint32_t address, uint32_t size, bool is_store) {
+        accesses.push_back({address, size, is_store});
+        if (is_store) {
+          mid_run_set_result = sim->SetMemoryAccessCallback(nullptr);
+        }
+      }));
+
+  sim->Run(/*start_addr=*/0x0);
+  ASSERT_TRUE(sim->WaitForTermination(/*timeout=*/0));
+
+  EXPECT_FALSE(mid_run_set_result);
+  ASSERT_EQ(accesses.size(), 2u);
+  EXPECT_EQ(accesses[0].address, 0x10000u);
+  EXPECT_TRUE(accesses[0].is_store);
+  EXPECT_EQ(accesses[1].address, 0x10000u);
+  EXPECT_FALSE(accesses[1].is_store);
+
+  // Clearing the callback succeeds once the core has stopped.
+  EXPECT_TRUE(sim->SetMemoryAccessCallback(nullptr));
+}
+
 }  // namespace

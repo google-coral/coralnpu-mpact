@@ -22,6 +22,7 @@
 #include "sim/coralnpu_m3_user_decoder.h"
 #include "sim/coralnpu_v2_state.h"
 #include "sim/hw_sim/coralnpu_simulator.h"
+#include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
@@ -315,11 +316,18 @@ class ObservingDecoder : public ::mpact::sim::generic::DecoderInterface {
     ::mpact::sim::generic::Instruction* inst =
         decoder_->DecodeInstruction(address);
     observer_state_->decoding = false;
+    // NOMUTANTS(LCR): Defensive null guard; CoralNPUM3UserDecoder never
+    // returns null.
+    if (inst == nullptr) return nullptr;
     // Without a trace callback, the instruction runs without the wrapper.
     // NOMUTANTS(LCR): Fast path skipping ObservedInstruction when no trace
-    // callback is set, plus defensive null guard; observable behavior is
-    // identical if wrapped.
-    if (inst == nullptr || !observer_state_->trace_callback) return inst;
+    // callback is set; observable behavior is identical if wrapped.
+    if (!observer_state_->trace_callback) {
+      has_unwrapped_ = true;
+      // NOMUTANTS(SBR): Fast path returning unwrapped instruction; falling
+      // through to wrap has identical observable behavior.
+      return inst;
+    }
     memory_->Load(address, encoding_db_, nullptr, nullptr);
     uint32_t encoding = encoding_db_->Get<uint32_t>(0);
     // Compressed instructions are 16 bits wide.
@@ -327,6 +335,9 @@ class ObservingDecoder : public ::mpact::sim::generic::DecoderInterface {
     // instructions; kept defensively to match the TraceCallback contract for
     // compressed instructions.
     if (inst->size() == 2) encoding &= 0xffff;
+    // NOMUTANTS(SBR): Tracks wrapped entries so untraced runs can drop
+    // ObservedInstruction wrapper overhead; no functional difference if kept.
+    has_wrapped_ = true;
     return new ObservedInstruction(inst, encoding, observer_state_);
   }
 
@@ -336,12 +347,30 @@ class ObservingDecoder : public ::mpact::sim::generic::DecoderInterface {
     return decoder_->GetOpcodeName(index);
   }
 
+  // Returns whether cached decode entries mismatch the active trace callback
+  // state and require decode-cache invalidation before execution.
+  bool NeedsCacheInvalidation() const {
+    // NOMUTANTS(LCR): Over-invalidating or retaining wrapped entries when
+    // untraced only affects performance.
+    return observer_state_->trace_callback ? has_unwrapped_ : has_wrapped_;
+  }
+
+  // Clears tracked cache mode flags after the decode cache is invalidated.
+  void ResetCachedState() {
+    // NOMUTANTS(SBR): Performance-only; avoids redundant cache invalidations.
+    has_unwrapped_ = false;
+    // NOMUTANTS(SBR): Performance-only; avoids redundant cache invalidations.
+    has_wrapped_ = false;
+  }
+
  private:
   ::mpact::sim::generic::DecoderInterface* decoder_;
   ::mpact::sim::util::MemoryInterface* memory_;
   ObserverState* observer_state_;
   ::mpact::sim::generic::DataBufferFactory db_factory_;
   ::mpact::sim::generic::DataBuffer* encoding_db_;
+  bool has_unwrapped_ = false;
+  bool has_wrapped_ = false;
 };
 
 class MpactSimulator final : public CoralNPUSimulator {
@@ -547,6 +576,19 @@ void MpactSimulator::Run(uint32_t start_addr) {
 }
 
 bool MpactSimulator::WaitForTermination(int timeout) {
+  // Lazily invalidate the decode cache when the active tracing mode mismatches
+  // cached entries, so traced runs never hit unwrapped instructions and
+  // untraced runs drop ObservedInstruction wrapper overhead.
+  // NOMUTANTS(LCR): Over-invalidating (mutating to true) only affects
+  // performance; mutating to false is caught by
+  // TraceCallbackAfterUntracedRunInvalidatesDecodeCache.
+  if (observing_decoder_.NeedsCacheInvalidation()) {
+    CHECK_OK(rv_top_.InvalidateDecodeCache());
+    // NOMUTANTS(SBR): Performance-only; avoids redundant cache invalidations on
+    // subsequent runs in the same trace mode.
+    observing_decoder_.ResetCachedState();
+  }
+
   observer_state_.core_running = true;
   auto status = rv_top_.Run();
   if (!status.ok()) {
@@ -576,12 +618,14 @@ uint64_t MpactSimulator::GetCycleCount() const {
 }
 
 bool MpactSimulator::SetTraceCallback(TraceCallback callback, bool disasm) {
+  if (observer_state_.core_running) return false;
   observer_state_.trace_callback = std::move(callback);
   observer_state_.trace_disasm = disasm;
   return true;
 }
 
 bool MpactSimulator::SetMemoryAccessCallback(MemoryAccessCallback callback) {
+  if (observer_state_.core_running) return false;
   observer_state_.memory_access_callback = std::move(callback);
   return true;
 }

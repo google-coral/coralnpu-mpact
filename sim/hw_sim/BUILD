@@ -33,6 +33,7 @@ cc_library(
         "//sim:coralnpu_m3_user_decoder",
         "//sim:coralnpu_v2_state",
         "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/strings",
         "@com_google_mpact-riscv//riscv:riscv_fp_state",
