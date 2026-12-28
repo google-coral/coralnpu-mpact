@@ -514,3 +514,15 @@ cc_test(
         "@com_google_googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "scoped_sigint_guard_test",
+    size = "small",
+    srcs = ["scoped_sigint_guard_test.cc"],
+    deps = [
+        "//sim:scoped_sigint_guard",
+        "@abseil-cpp//absl/synchronization",
+        "@abseil-cpp//absl/time",
+        "@com_google_googletest//:gtest_main",
+    ],
+)

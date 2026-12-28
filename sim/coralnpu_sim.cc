@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <signal.h>
-
 #include <cstdint>
-#include <cstdlib>
 #include <fstream>
 #include <ios>
 #include <iostream>
@@ -25,11 +22,13 @@
 
 #include "sim/coralnpu_state.h"
 #include "sim/coralnpu_top.h"
+#include "sim/scoped_sigint_guard.h"
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
 #include "absl/flags/usage.h"
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
+#include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/string_view.h"
@@ -48,19 +47,6 @@ ABSL_FLAG(uint32_t, bin_memory_offset, 0,
           "Memory offset to load the binary file");
 ABSL_FLAG(std::optional<uint32_t>, entry_point, std::nullopt,
           "Optionally set the entry point of the program.");
-
-// Static pointer to the top instance. Used by the control-C handler.
-static coralnpu::sim::CoralNPUTop* top = nullptr;
-
-// Control-c handler to interrupt any running simulation.
-static void sim_sigint_handler(int arg) {
-  if (top != nullptr) {
-    (void)top->Halt();
-    return;
-  } else {
-    exit(-1);
-  }
-}
 
 // Custom debug command to print all the scalar register values.
 static bool PrintRegisters(
@@ -151,13 +137,8 @@ int main(int argc, char** argv) {
   coralnpu::sim::CoralNPUTop coralnpu_top("CoralNPU");
 
   // Set up control-c handling.
-  top = &coralnpu_top;
-  struct sigaction sa;
-  sa.sa_flags = 0;
-  sigemptyset(&sa.sa_mask);
-  sigaddset(&sa.sa_mask, SIGINT);
-  sa.sa_handler = &sim_sigint_handler;
-  sigaction(SIGINT, &sa, nullptr);
+  const coralnpu::sim::ScopedSigintGuard sigint_guard(
+      [&coralnpu_top]() { coralnpu_top.Halt().IgnoreError(); });
 
   bool interactive = absl::GetFlag(FLAGS_i) || absl::GetFlag(FLAGS_interactive);
   auto is_elf_file = IsElfFile(file_name);
